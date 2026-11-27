@@ -1,0 +1,119 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: azure-private-linux-vm
+  title: Azure Private Linux Virtual Machine
+  description: Create Terraform infrastructure and a manual GitHub Actions workflow for a private Ubuntu VM in Azure.
+  tags:
+    - azure
+    - terraform
+    - virtual-machine
+spec:
+  owner: user:default/guest
+  type: infrastructure
+  parameters:
+    - title: Virtual machine
+      required:
+        - name
+        - owner
+        - location
+        - vmSize
+        - sshPublicKey
+      properties:
+        name:
+          title: Infrastructure name
+          type: string
+          description: Used for the VM, dedicated resource group, and network names.
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-z][a-z0-9-]*[a-z0-9]$'
+          ui:autofocus: true
+        owner:
+          title: Catalog owner
+          type: string
+          description: A user or group entity reference, such as user:default/your-github-username.
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: [User, Group]
+        location:
+          title: Azure region
+          type: string
+          default: eastus
+          enum:
+            - eastus
+            - eastus2
+            - westus2
+            - westeurope
+            - northeurope
+            - southeastasia
+        vmSize:
+          title: VM size
+          type: string
+          default: Standard_B2s
+          enum:
+            - Standard_B2s
+            - Standard_B2ms
+            - Standard_D2s_v5
+          description: Availability and quota depend on your Azure subscription and region.
+        sshPublicKey:
+          title: SSH public key
+          type: string
+          description: Paste an RSA public key of at least 2048 bits. Never enter a private key. The login username is azureuser.
+          pattern: '^ssh-rsa [A-Za-z0-9+/]+={0,3}( [^\r\n]*)?$'
+          ui:widget: textarea
+    - title: GitHub repository
+      required:
+        - repoUrl
+      properties:
+        repoUrl:
+          title: New private repository
+          type: string
+          ui:field: RepoUrlPicker
+          ui:options:
+            allowedHosts:
+              - github.com
+            requestUserCredentials:
+              secretsKey: USER_OAUTH_TOKEN
+              additionalScopes:
+                github:
+                  - workflow
+  steps:
+    - id: fetch
+      name: Generate Azure VM infrastructure
+      action: fetch:template
+      input:
+        url: ./skeleton
+        templateFileExtension: .njk
+        values:
+          name: ${{ parameters.name }}
+          owner: ${{ parameters.owner }}
+          location: ${{ parameters.location }}
+          vmSize: ${{ parameters.vmSize }}
+          sshPublicKey: ${{ parameters.sshPublicKey }}
+    - id: publish
+      name: Publish private GitHub repository
+      action: publish:github
+      input:
+        repoUrl: ${{ parameters.repoUrl }}
+        description: Private Azure VM infrastructure for ${{ parameters.name }}
+        repoVisibility: private
+        defaultBranch: main
+        protectDefaultBranch: false
+        token: ${{ secrets.USER_OAUTH_TOKEN }}
+    - id: register
+      name: Register infrastructure in the catalog
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+  output:
+    links:
+      - title: Repository and deployment instructions
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: Open in catalog
+        icon: catalog
+        entityRef: ${{ steps.register.output.entityRef }}
+    text:
+      - title: Deployment is not automatic
+        content: Configure Azure OIDC, a remote state container, and the azure-infrastructure GitHub environment as described in the generated README. Then run the Azure VM workflow manually. Creating this repository does not provision Azure resources.

@@ -1,0 +1,13 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ${{ values.name }}
+  description: Terraform and deployment workflow for a private Azure Ubuntu VM.
+  tags:
+    - azure
+    - terraform
+    - virtual-machine
+spec:
+  type: infrastructure
+  lifecycle: experimental
+  owner: ${{ values.owner | dump }}

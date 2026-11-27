@@ -1,0 +1,123 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: request-azure-linux-vm
+  title: Request Azure Linux VM
+  description: Request a private Ubuntu VM. The platform team reviews the GitHub pull request before deployment.
+  tags:
+    - azure
+    - virtual-machine
+    - request
+spec:
+  owner: user:default/guest
+  type: infrastructure
+  parameters:
+    - title: VM request
+      required:
+        - name
+        - owner
+        - justification
+        - location
+        - vmSize
+        - sshPublicKey
+      properties:
+        name:
+          title: VM name
+          type: string
+          description: Use a unique name for a new VM. Reusing an existing name requests changes to that VM.
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-z][a-z0-9-]*[a-z0-9]$'
+          ui:autofocus: true
+        owner:
+          title: Catalog owner
+          type: string
+          description: User or group responsible for the VM.
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: [User, Group]
+        justification:
+          title: Business justification
+          type: string
+          description: Explain why the VM is needed. Do not include passwords, private keys, or confidential information.
+          minLength: 10
+          maxLength: 2000
+          ui:widget: textarea
+        location:
+          title: Azure region
+          type: string
+          default: eastus
+          enum:
+            - eastus
+            - eastus2
+            - westus2
+            - westeurope
+            - northeurope
+            - southeastasia
+        vmSize:
+          title: VM size
+          type: string
+          default: Standard_B2s
+          enum:
+            - Standard_B2s
+            - Standard_B2ms
+            - Standard_D2s_v5
+          description: Subject to platform approval, subscription quota, regional availability, and Azure charges.
+        sshPublicKey:
+          title: SSH public key
+          type: string
+          description: Paste an RSA public key of at least 2048 bits, never a private key. The VM is private and the login username is azureuser.
+          pattern: '^ssh-rsa [A-Za-z0-9+/]+={0,3}( [^\r\n]*)?$'
+          ui:widget: textarea
+  steps:
+    - id: fetch
+      name: Prepare VM request
+      action: fetch:template
+      input:
+        url: ./skeleton
+        templateFileExtension: .njk
+        values:
+          name: ${{ parameters.name }}
+          owner: ${{ parameters.owner }}
+          location: ${{ parameters.location }}
+          vmSize: ${{ parameters.vmSize }}
+          sshPublicKey: ${{ parameters.sshPublicKey }}
+    - id: request
+      name: Submit pull request for platform approval
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=rakshitha-mayya&repo=backstage
+        targetBranchName: main
+        branchName: azure-vm/${{ parameters.name }}
+        targetPath: infrastructure/azure-vm/requests/${{ parameters.name }}
+        title: 'Azure VM request: ${{ parameters.name }}'
+        description: |
+          ## Azure VM request
+
+          - Requester: ${{ user.ref }}
+          - Owner: ${{ parameters.owner }}
+          - VM: ${{ parameters.name }}
+          - Region: ${{ parameters.location }}
+          - Size: ${{ parameters.vmSize }}
+          - OS: Ubuntu 24.04 LTS
+          - Access: private network only, SSH key authentication
+
+          ### Business justification
+
+          ${{ parameters.justification }}
+
+          ### Platform review
+
+          Confirm the requester is authorized, cost and quota are acceptable,
+          the public SSH key is valid, and private connectivity is available.
+          Inspect the complete diff before approval. Merging into main triggers
+          deployment once the Azure VM requests workflow and Azure OIDC are configured.
+        update: false
+  output:
+    links:
+      - title: Track request and approval
+        url: ${{ steps.request.output.remoteUrl }}
+    text:
+      - title: Request submitted, not provisioned
+        content: The platform team must review and merge your pull request. Approval alone does not deploy the VM; merging into main triggers the configured Azure workflow. Closing the pull request without merging rejects the request.
